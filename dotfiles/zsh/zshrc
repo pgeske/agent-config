@@ -12,9 +12,15 @@ ZSH_THEME="robbyrussell"
 plugins=(git)
 source "$ZSH/oh-my-zsh.sh"
 
-# CLI integrations
-source <(fzf --zsh)
-eval "$(zoxide init zsh)"
+# CLI integrations. Linux machines may lack these or ship an fzf older than
+# 0.48 (no --zsh), so each one only loads when it works.
+if fzf_init="$(fzf --zsh 2>/dev/null)"; then
+  eval "$fzf_init"
+fi
+unset fzf_init
+if (( $+commands[zoxide] )); then
+  eval "$(zoxide init zsh)"
+fi
 export EDITOR="nvim"
 export VISUAL="$EDITOR"
 
