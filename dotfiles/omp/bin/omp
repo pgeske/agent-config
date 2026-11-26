@@ -17,4 +17,10 @@ elif command -v brew >/dev/null 2>&1; then
 else
   binary="${XDG_DATA_HOME:-$HOME/.local/share}/omp/bin/omp"
 fi
+
+# OMP's updater (`omp update` and update.auto) replaces whatever `omp` resolves
+# to on PATH and refuses to overwrite this launcher script, so put the real
+# binary first for the process and anything it spawns.
+PATH="$(dirname "$binary"):$PATH"
+export PATH
 exec "$binary" "$@"
