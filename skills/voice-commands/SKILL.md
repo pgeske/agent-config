@@ -11,7 +11,7 @@ Holding Shift and tapping Right Alt in Handy records a spoken command instead of
 
 1. It reads every available Home Assistant entity (lights, scenes, vacuums, TV, switches, automations, and more) at request time, grouped by device. New devices work automatically.
 2. A local decision model, Together AI's Tev1 (`tev1:4b-q4_K_M` through Ollama's Jev-style `/v1/systemone` API), answers Choice questions: which device, then which of its actions. Devices with more than 23 actions (such as Automations) get an extra question for the entity first.
-3. Numbers ("set the office to 10%", "TV volume to twenty") come from the request text, not the model.
+3. Numbers ("set the office to 10%", "TV volume to twenty") come from the request text, not the model. A light color is one more Choice over the `COLORS` and `WHITE_TONES` palette in `voice-command`, so add a color there if he asks for one it lacks.
 4. Nothing runs unless the model gives its choice a probability of at least 0.5, and "none" is always an option.
 
 It calls Home Assistant at `http://debian:8123` with the long-lived token in `~/.config/voice-command/ha-token` on WSL (named `voice-command` in Home Assistant; revoke it there). The token never goes in this repo.

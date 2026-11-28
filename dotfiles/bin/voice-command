@@ -5,9 +5,10 @@ Every request reads the current Home Assistant devices, so new devices work with
 any setup. A Jev-style decision model (Tev1, served by Ollama's /v1/systemone API)
 then answers two Choice questions: which device, then which of that device's
 actions. It scores the listed options instead of generating text, so it can only
-pick a real action, and unsure answers run nothing. Numbers such as "10%" are read
-from the request itself. Shell shortcuts in commands.json are offered as one more
-device.
+pick a real action, and unsure answers run nothing. A light color is one more
+Choice over a fixed palette, so "green" or "a Burning Crusade vibe" both work.
+Numbers such as "10%" are read from the request itself. Shell shortcuts in
+commands.json are offered as one more device.
 
 Usage: voice-command [--dry-run | --list] [spoken text]
 """
@@ -16,7 +17,7 @@ import re
 import subprocess
 import sys
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 SYSTEMONE_URL = "http://localhost:11434/v1/systemone"
@@ -49,6 +50,7 @@ ENTITIES_TEMPLATE = """[{% for s in states if s.domain in DOMAINS and s.state !=
 {{ {"entity_id": s.entity_id, "name": s.name, "state": s.state, "area": area_name(s.entity_id),
     "device": (device_attr(d, "name_by_user") or device_attr(d, "name")) if d else none,
     "effects": (s.attributes.get("effect_list") or []) | list,
+    "color_modes": (s.attributes.get("supported_color_modes") or []) | list,
     "members": (s.attributes.get("entity_id") or []) | list, "fan_speeds": (s.attributes.get("fan_speed_list") or []) | list,
     "options": (s.attributes.get("options") or []) | list} | tojson }}{{ "," if not loop.last }}
 {%- endfor %}]""".replace("DOMAINS", json.dumps(list(DOMAIN_PHRASES)))
@@ -74,6 +76,25 @@ SIMPLE_ACTIONS = {
     ],
 }
 
+# Colors a light can be set to; the model picks one to fit the request. White tones work on any tunable light.
+WHITE_TONES = {
+    "candlelight": {"color_temp_kelvin": 2000},
+    "warm white": {"color_temp_kelvin": 2700},
+    "neutral white": {"color_temp_kelvin": 4000},
+    "cool daylight white": {"color_temp_kelvin": 6000},
+}
+COLORS = {
+    "red": {"rgb_color": [255, 0, 0]}, "orange": {"rgb_color": [255, 100, 0]},
+    "amber": {"rgb_color": [255, 160, 0]}, "yellow": {"rgb_color": [255, 220, 0]},
+    "lime green": {"rgb_color": [150, 255, 0]}, "green": {"rgb_color": [0, 255, 0]},
+    "teal": {"rgb_color": [0, 200, 150]}, "cyan": {"rgb_color": [0, 255, 255]},
+    "sky blue": {"rgb_color": [80, 170, 255]}, "blue": {"rgb_color": [0, 0, 255]},
+    "indigo": {"rgb_color": [75, 0, 255]}, "purple": {"rgb_color": [150, 0, 255]},
+    "magenta": {"rgb_color": [255, 0, 255]}, "pink": {"rgb_color": [255, 100, 180]},
+    "lavender": {"rgb_color": [190, 150, 255]},
+}
+FULL_COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+
 
 @dataclass
 class Action:
@@ -83,6 +104,8 @@ class Action:
     shell: str = ""
     # Set for actions that need a number from the request: (service field, scale applied to the number).
     number_field: tuple = ()
+    # Set for "change the color" actions: color name -> service data. The model picks one after the action.
+    colors: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -125,6 +148,11 @@ def light_actions(light, lights_by_id):
         Action(f"Make {name} brighter", "light.turn_on", {"entity_id": entity_id, "brightness_step_pct": 25}),
         Action(f"Make {name} dimmer", "light.turn_on", {"entity_id": entity_id, "brightness_step_pct": -25}),
     ]
+    color_modes = set(light["color_modes"])
+    colors = {**(COLORS if color_modes & FULL_COLOR_MODES else {}), **(WHITE_TONES if "color_temp" in color_modes else {})}
+    if colors:
+        actions.append(Action(f"Change {name} to a color or white tone, such as red, green, blue, purple or daylight",
+                              "light.turn_on", {"entity_id": entity_id}, colors=colors))
     # Hue room groups have no effects of their own, so apply an effect to the member lamps that have it.
     lamps = [lights_by_id[m] for m in (light["members"] or []) if m in lights_by_id] or [light]
     effects = list(dict.fromkeys(effect for lamp in lamps for effect in lamp["effects"] or []))
@@ -287,7 +315,17 @@ def choose_action(text, devices):
     index = decide(state, "The state is a spoken request transcribed by speech-to-text, so some words may be "
                           "misheard. Which action does the speaker want?",
                    [(action.description, action.description) for action in actions])
-    return None if index is None else actions[index]
+    if index is None:
+        return None
+    action = actions[index]
+    if action.colors:
+        names = list(action.colors)
+        index = decide(state, "Which light color fits the spoken request best?", [(n, n) for n in names])
+        if index is None:
+            return None
+        action = replace(action, description=f"{action.description}: {names[index]}",
+                         data={**action.data, **action.colors[names[index]]})
+    return action
 
 
 def main():
