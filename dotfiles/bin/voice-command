@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run the command from commands.json that best matches a spoken request.
 
-A small local model (Ollama) picks the command. Its answer is constrained to the
-known command ids plus "none", so it can never invent a command to run.
+A local decision model (Jev-style "System One", served by Ollama's /v1/systemone
+API) treats the request as the state and the commands as the options of one
+Choice question. It scores every option instead of generating text, so the answer
+is always a listed command (or "none"), with a probability. Unsure answers run nothing.
 
 Usage: voice-command [--dry-run] <spoken text>
 """
@@ -12,45 +14,37 @@ import sys
 import urllib.request
 from pathlib import Path
 
-OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
-MODEL = "qwen2.5:3b"
-# Keep the model loaded between requests so a command runs in well under a second.
+SYSTEMONE_URL = "http://localhost:11434/v1/systemone"
+# Together AI's Tev1 (4B, 4-bit): 23 of 24 test phrases right at about 90 ms, in about 4 GB of VRAM.
+MODEL = "tev1:4b-q4_K_M"
+# Keep the model loaded between requests so a decision stays fast.
 KEEP_ALIVE = "24h"
+# Run the chosen command only when the model gives it at least this probability.
+MIN_PROBABILITY = 0.6
 COMMANDS_FILE = Path(__file__).resolve().parent.parent / "voice-commands" / "commands.json"
+NO_COMMAND = "none"
 
-SYSTEM_PROMPT = """You turn a spoken request into one home command.
-Pick the single command id whose description best matches what the speaker wants.
-Speech-to-text may mishear words, so match on meaning. Pay close attention to on versus off.
-Answer "none" when the request does not ask for any of these commands.
-
-Commands:
-{commands}"""
+INSTRUCTIONS = (
+    "The state is a spoken request, transcribed by speech-to-text, so some words may be misheard. "
+    "Which home command is the speaker asking for?"
+)
 
 
-def choose_command(text, commands):
-    listing = "\n".join(f"- {command_id}: {entry['description']}" for command_id, entry in commands.items())
+def decide(text, commands):
+    criteria = {command_id: entry["description"] for command_id, entry in commands.items()}
+    criteria[NO_COMMAND] = "None of these: the request asks for something else, or is not a command"
     request = {
         "model": MODEL,
-        "stream": False,
+        "state": text,
         "keep_alive": KEEP_ALIVE,
-        "options": {"temperature": 0},
-        "format": {
-            "type": "object",
-            "properties": {"command": {"enum": [*commands, "none"]}},
-            "required": ["command"],
-        },
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT.format(commands=listing)},
-            {"role": "user", "content": text},
-        ],
+        "questions": {"command": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": criteria}},
     }
     http_request = urllib.request.Request(
-        OLLAMA_CHAT_URL, data=json.dumps(request).encode(), headers={"Content-Type": "application/json"}
+        SYSTEMONE_URL, data=json.dumps(request).encode(), headers={"Content-Type": "application/json"}
     )
     # The first request after the model unloads also loads it, which can take a minute while gaming.
     with urllib.request.urlopen(http_request, timeout=120) as response:
-        answer = json.load(response)["message"]["content"]
-    return json.loads(answer)["command"]
+        return json.load(response)["answers"]["command"]
 
 
 def main():
@@ -61,13 +55,17 @@ def main():
         sys.exit(__doc__.strip().splitlines()[-1])
 
     commands = json.loads(COMMANDS_FILE.read_text())
-    command_id = choose_command(text, commands)
-    if command_id == "none":
-        print(f"No command matches {text!r}.")
-        sys.exit(1)
+    answer = decide(text, commands)
+    choice = answer["choice"]
+    probabilities = answer["probabilities"]
+    ranked = sorted(probabilities.items(), key=lambda item: -item[1])[:3]
+    print(f"{text!r} -> " + ", ".join(f"{option} {p:.2f}" for option, p in ranked), flush=True)
 
-    run = commands[command_id]["run"]
-    print(f"{command_id}: {run}", flush=True)
+    if choice == NO_COMMAND or probabilities[choice] < MIN_PROBABILITY:
+        print("Not running anything: no command is a confident match.")
+        sys.exit(1)
+    run = commands[choice]["run"]
+    print(f"Running {choice}: {run}", flush=True)
     if not dry_run:
         sys.exit(subprocess.run(run, shell=True).returncode)
 
