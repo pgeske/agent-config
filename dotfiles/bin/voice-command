@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Run the command from commands.json that best matches a spoken request.
+"""Do what a spoken request asks, using Home Assistant and a local decision model.
 
-A local decision model (Jev-style "System One", served by Ollama's /v1/systemone
-API) treats the request as the state and the commands as the options of one
-Choice question. It scores every option instead of generating text, so the answer
-is always a listed command (or "none"), with a probability. Unsure answers run nothing.
+Every request reads the current Home Assistant devices, so new devices work without
+any setup. A Jev-style decision model (Tev1, served by Ollama's /v1/systemone API)
+then answers two Choice questions: which device, then which of that device's
+actions. It scores the listed options instead of generating text, so it can only
+pick a real action, and unsure answers run nothing. Numbers such as "10%" are read
+from the request itself. Shell shortcuts in commands.json are offered as one more
+device.
 
-Usage: voice-command [--dry-run] <spoken text>
+Usage: voice-command [--dry-run | --list] [spoken text]
 """
 import json
+import re
 import subprocess
 import sys
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 
 SYSTEMONE_URL = "http://localhost:11434/v1/systemone"
@@ -19,55 +24,307 @@ SYSTEMONE_URL = "http://localhost:11434/v1/systemone"
 MODEL = "tev1:4b-q4_K_M"
 # Keep the model loaded between requests so a decision stays fast.
 KEEP_ALIVE = "24h"
-# Run the chosen command only when the model gives it at least this probability.
-MIN_PROBABILITY = 0.6
+# Act only when the model gives its choice at least this probability.
+MIN_PROBABILITY = 0.5
+# Tev1 answers Choice questions with up to 24 options; one is always "none".
+MAX_OPTIONS = 23
+NO_MATCH = "none"
+
+HOME_ASSISTANT_URL = "http://debian:8123"
+HOME_ASSISTANT_TOKEN_FILE = Path.home() / ".config" / "voice-command" / "ha-token"
 COMMANDS_FILE = Path(__file__).resolve().parent.parent / "voice-commands" / "commands.json"
-NO_COMMAND = "none"
 
-INSTRUCTIONS = (
-    "The state is a spoken request, transcribed by speech-to-text, so some words may be misheard. "
-    "Which home command is the speaker asking for?"
-)
+# What each kind of entity is and does, as the model sees it when picking a device.
+DOMAIN_PHRASES = {
+    "light": "lights (on, off, brightness, effects like fire or candle)",
+    "scene": "saved light scenes", "vacuum": "robot vacuum (clean, go back to the dock, pause)",
+    "media_player": "TV or speaker (power, volume)", "switch": "on/off switches", "input_boolean": "on/off switches",
+    "fan": "fan", "button": "buttons", "select": "settings", "number": "settings", "script": "scripts",
+    "automation": "automations, rules that run on a schedule or trigger (run, enable, disable)",
+    "cover": "blinds or covers", "lock": "lock", "climate": "thermostat",
+}
+# One template call returns every controllable entity with the fields the actions need.
+ENTITIES_TEMPLATE = """[{% for s in states if s.domain in DOMAINS and s.state != 'unavailable' %}
+{%- set d = device_id(s.entity_id) -%}
+{{ {"entity_id": s.entity_id, "name": s.name, "state": s.state, "area": area_name(s.entity_id),
+    "device": (device_attr(d, "name_by_user") or device_attr(d, "name")) if d else none,
+    "effects": (s.attributes.get("effect_list") or []) | list,
+    "members": (s.attributes.get("entity_id") or []) | list, "fan_speeds": (s.attributes.get("fan_speed_list") or []) | list,
+    "options": (s.attributes.get("options") or []) | list} | tojson }}{{ "," if not loop.last }}
+{%- endfor %}]""".replace("DOMAINS", json.dumps(list(DOMAIN_PHRASES)))
+
+# Actions that only need a service call on the entity, by domain.
+SIMPLE_ACTIONS = {
+    "switch": [("Turn on {name}", "turn_on"), ("Turn off {name}", "turn_off")],
+    "input_boolean": [("Turn on {name}", "turn_on"), ("Turn off {name}", "turn_off")],
+    "fan": [("Turn on {name}", "turn_on"), ("Turn off {name}", "turn_off")],
+    "button": [("Press {name}", "press")],
+    "script": [("Run {name}", "turn_on")],
+    "automation": [("Run {name} now", "trigger"), ("Enable {name}", "turn_on"), ("Disable {name}", "turn_off")],
+    "cover": [("Open {name}", "open_cover"), ("Close {name}", "close_cover"), ("Stop {name}", "stop_cover")],
+    "lock": [("Lock {name}", "lock"), ("Unlock {name}", "unlock")],
+    "climate": [("Turn on {name}", "turn_on"), ("Turn off {name}", "turn_off")],
+    "vacuum": [
+        ("Start cleaning with {name}", "start"), ("Send {name} back to its dock", "return_to_base"),
+        ("Pause {name}", "pause"), ("Stop {name}", "stop"), ("Make {name} beep so it can be found", "locate"),
+    ],
+    "media_player": [
+        ("Turn on {name}", "turn_on"), ("Turn off {name}", "turn_off"), ("Turn {name} volume up", "volume_up"),
+        ("Turn {name} volume down", "volume_down"), ("Play or pause {name}", "media_play_pause"),
+    ],
+}
 
 
-def decide(text, commands):
-    criteria = {command_id: entry["description"] for command_id, entry in commands.items()}
-    criteria[NO_COMMAND] = "None of these: the request asks for something else, or is not a command"
+@dataclass
+class Action:
+    description: str
+    service: str = ""  # Home Assistant "domain.service"; empty for a shell shortcut
+    data: dict = field(default_factory=dict)
+    shell: str = ""
+    # Set for actions that need a number from the request: (service field, scale applied to the number).
+    number_field: tuple = ()
+
+
+@dataclass
+class Device:
+    name: str
+    area: str = ""
+    scope: str = ""  # what a light group covers, such as "all lights in the Office"
+    scene_names: list = field(default_factory=list)
+    domains: set = field(default_factory=set)
+    actions_by_entity: dict = field(default_factory=dict)  # entity name -> [Action]
+
+    def description(self):
+        place = f" in the {self.area}" if self.area and self.area.lower() not in self.name.lower() else ""
+        kinds = "; ".join(sorted({DOMAIN_PHRASES[domain] for domain in self.domains}))
+        scope = f" ({self.scope})" if self.scope else ""
+        scenes = f": {', '.join(self.scene_names)}" if self.scene_names else ""
+        return f"{self.name}{scope}{place}: {kinds}{scenes}"
+
+
+def post_json(url, body, headers=None, timeout=10):
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **(headers or {})}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read() or "null")
+
+
+def home_assistant(path, body):
+    token = HOME_ASSISTANT_TOKEN_FILE.read_text().strip()
+    return post_json(f"{HOME_ASSISTANT_URL}{path}", body, {"Authorization": f"Bearer {token}"})
+
+
+def light_actions(light, lights_by_id):
+    entity_id, name = light["entity_id"], light["name"]
+    actions = [
+        Action(f"Turn on {name}", "light.turn_on", {"entity_id": entity_id}),
+        Action(f"Turn off {name}", "light.turn_off", {"entity_id": entity_id}),
+        Action(f"Set {name} brightness to a given percent", "light.turn_on", {"entity_id": entity_id},
+               number_field=("brightness_pct", 1)),
+        Action(f"Make {name} brighter", "light.turn_on", {"entity_id": entity_id, "brightness_step_pct": 25}),
+        Action(f"Make {name} dimmer", "light.turn_on", {"entity_id": entity_id, "brightness_step_pct": -25}),
+    ]
+    # Hue room groups have no effects of their own, so apply an effect to the member lamps that have it.
+    lamps = [lights_by_id[m] for m in (light["members"] or []) if m in lights_by_id] or [light]
+    effects = list(dict.fromkeys(effect for lamp in lamps for effect in lamp["effects"] or []))
+    for effect in effects:
+        targets = [lamp["entity_id"] for lamp in lamps if effect in (lamp["effects"] or [])]
+        if effect.lower() in ("off", "none"):
+            actions.append(Action(f"{name}: stop the light effect", "light.turn_on", {"entity_id": targets, "effect": effect}))
+        else:
+            actions.append(Action(f"{name}: {effect} effect", "light.turn_on", {"entity_id": targets, "effect": effect}))
+    return actions
+
+
+def entity_actions(entity, lights_by_id):
+    domain, entity_id, name = entity["entity_id"].split(".")[0], entity["entity_id"], entity["name"]
+    if domain == "light":
+        return light_actions(entity, lights_by_id)
+    actions = [
+        Action(description.format(name=name), f"{domain}.{service}", {"entity_id": entity_id})
+        for description, service in SIMPLE_ACTIONS.get(domain, [])
+    ]
+    if domain == "scene":
+        # A scene is a named, saved setting; its name is usually how he asks for it ("set the office to warm").
+        actions = [Action(f"{scene_name(entity)} (saved {entity['area'] or ''} scene)", "scene.turn_on", {"entity_id": entity_id})]
+    if domain == "select":
+        actions += [Action(f"Set {name} to {option}", "select.select_option", {"entity_id": entity_id, "option": option})
+                    for option in entity["options"] or []]
+    elif domain == "number":
+        actions.append(Action(f"Set {name} to a given number", "number.set_value", {"entity_id": entity_id},
+                              number_field=("value", 1)))
+    elif domain == "vacuum":
+        actions += [Action(f"Set {name} suction to {speed}", "vacuum.set_fan_speed", {"entity_id": entity_id, "fan_speed": speed})
+                    for speed in entity["fan_speeds"] or []]
+    elif domain == "media_player":
+        actions += [
+            Action(f"Set {name} volume to a given percent", "media_player.volume_set", {"entity_id": entity_id},
+                   number_field=("volume_level", 0.01)),
+            Action(f"Mute {name}", "media_player.volume_mute", {"entity_id": entity_id, "is_volume_muted": True}),
+            Action(f"Unmute {name}", "media_player.volume_mute", {"entity_id": entity_id, "is_volume_muted": False}),
+        ]
+    elif domain == "climate":
+        actions.append(Action(f"Set {name} to a given temperature", "climate.set_temperature", {"entity_id": entity_id},
+                              number_field=("temperature", 1)))
+    return actions
+
+
+def load_devices():
+    entities = home_assistant("/api/template", {"template": ENTITIES_TEMPLATE})
+    lights_by_id = {e["entity_id"]: e for e in entities if e["entity_id"].startswith("light.")}
+    # A lamp that is the only light in its room group is the same thing to the speaker; offer just the room.
+    sole_members = {e["members"][0] for e in lights_by_id.values() if len(e["members"]) == 1}
+    devices = {}
+    for entity in entities:
+        if entity["entity_id"] in sole_members:
+            continue
+        domain = entity["entity_id"].split(".")[0]
+        # Automations have no device; offer them together.
+        device_name = "Automations" if domain == "automation" else entity["device"] or entity["name"]
+        device = devices.setdefault(device_name, Device(device_name, entity["area"] or ""))
+        device.domains.add(domain)
+        device.actions_by_entity[entity["name"]] = entity_actions(entity, lights_by_id)
+        if domain == "scene":
+            device.scene_names.append(scene_name(entity))
+        if domain == "light" and len(entity["members"]) > 1:
+            device.scope = f"the {entity['area']} lights" if entity["area"] else "every light in the whole house"
+
+    shortcuts = json.loads(COMMANDS_FILE.read_text())
+    if shortcuts:
+        device = Device("Custom shortcuts: " + "; ".join(entry["description"] for entry in shortcuts.values()))
+        device.domains.add("script")
+        device.actions_by_entity = {"shortcuts": [Action(e["description"], shell=e["run"]) for e in shortcuts.values()]}
+        devices[device.name] = device
+    return devices
+
+
+def scene_name(scene):
+    """A scene's own name without its room, such as "Tokyo" for "Living room Tokyo"."""
+    area = scene["area"] or ""
+    if area and scene["name"].lower().startswith(area.lower()):
+        return scene["name"][len(area):].strip() or scene["name"]
+    return scene["name"]
+
+
+def option_keys(labels):
+    """Readable, unique option keys: the model sees each key next to its description."""
+    keys = []
+    for label in labels:
+        key = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:60] or "option"
+        while key in keys:
+            key += "_"
+        keys.append(key)
+    return keys
+
+
+def decide(state, instructions, options):
+    """Ask one Choice question over (label, description) options; return the chosen index, or None when unsure."""
+    keys = option_keys(label for label, _ in options)
+    criteria = {key: description for key, (_, description) in zip(keys, options)}
+    criteria[NO_MATCH] = "None of these fits the request"
     request = {
         "model": MODEL,
-        "state": text,
+        "state": state,
         "keep_alive": KEEP_ALIVE,
-        "questions": {"command": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": criteria}},
+        "questions": {"pick": {"type": "choice", "instructions": instructions, "criteria": criteria}},
     }
-    http_request = urllib.request.Request(
-        SYSTEMONE_URL, data=json.dumps(request).encode(), headers={"Content-Type": "application/json"}
-    )
     # The first request after the model unloads also loads it, which can take a minute while gaming.
-    with urllib.request.urlopen(http_request, timeout=120) as response:
-        return json.load(response)["answers"]["command"]
+    answer = post_json(SYSTEMONE_URL, request, timeout=120)["answers"]["pick"]
+    probabilities = answer["probabilities"]
+    ranked = sorted(probabilities.items(), key=lambda item: -item[1])[:3]
+    print(f"  {instructions.split('. ')[-1]} " + ", ".join(f"{key} {p:.2f}" for key, p in ranked), flush=True)
+    choice = answer["choice"]
+    if choice == NO_MATCH or probabilities[choice] < MIN_PROBABILITY:
+        return None
+    return keys.index(choice)
+
+
+NUMBER_WORDS = {word: value for value, word in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen".split())}
+NUMBER_WORDS.update({word: 10 * (i + 2) for i, word in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split())})
+NUMBER_WORDS["hundred"] = 100
+
+
+def number_in(text):
+    """The number the request mentions, from digits ("10%") or words ("twenty five percent")."""
+    digits = re.search(r"\d+(?:\.\d+)?", text)
+    if digits:
+        return float(digits.group())
+    words = [NUMBER_WORDS.get(word) for word in re.findall(r"[a-z]+", text.lower().replace("-", " "))]
+    for index, value in enumerate(words):
+        if value is None:
+            continue
+        if value == 100:
+            return 100.0
+        following = words[index + 1] if index + 1 < len(words) else None
+        if value >= 20 and value % 10 == 0 and following is not None and following < 10:
+            return float(value + following)
+        return float(value)
+    return None
+
+
+def choose_action(text, devices):
+    device_names = list(devices)
+    index = decide(text, "The state is a spoken request transcribed by speech-to-text, so some words may be "
+                         "misheard. Which device or group does the speaker want to control?",
+                   [(name, devices[name].description()) for name in device_names])
+    if index is None:
+        return None
+    device = devices[device_names[index]]
+    # Later questions see which device was picked, so "turn on the TV" can match "Turn on LG webOS Smart TV".
+    state = f"{text}\n\nThe speaker is talking about: {device.description()}"
+    entity_names = list(device.actions_by_entity)
+    actions = [action for name in entity_names for action in device.actions_by_entity[name]]
+    if len(actions) > MAX_OPTIONS:
+        # Too many options for one question: pick the entity first, then its action.
+        index = decide(state, "Which part of the device is the spoken request about?", [(n, n) for n in entity_names])
+        if index is None:
+            return None
+        actions = device.actions_by_entity[entity_names[index]]
+    index = decide(state, "The state is a spoken request transcribed by speech-to-text, so some words may be "
+                          "misheard. Which action does the speaker want?",
+                   [(action.description, action.description) for action in actions])
+    return None if index is None else actions[index]
 
 
 def main():
     args = sys.argv[1:]
-    dry_run = bool(args) and args[0] == "--dry-run"
-    text = " ".join(args[1:] if dry_run else args).strip()
+    mode = args.pop(0) if args and args[0] in ("--dry-run", "--list") else ""
+    devices = load_devices()
+    if mode == "--list":
+        for device in devices.values():
+            print(device.description())
+            for name, actions in device.actions_by_entity.items():
+                print(f"  {name}: " + "; ".join(action.description for action in actions))
+        return
+    text = " ".join(args).strip()
     if not text:
         sys.exit(__doc__.strip().splitlines()[-1])
 
-    commands = json.loads(COMMANDS_FILE.read_text())
-    answer = decide(text, commands)
-    choice = answer["choice"]
-    probabilities = answer["probabilities"]
-    ranked = sorted(probabilities.items(), key=lambda item: -item[1])[:3]
-    print(f"{text!r} -> " + ", ".join(f"{option} {p:.2f}" for option, p in ranked), flush=True)
-
-    if choice == NO_COMMAND or probabilities[choice] < MIN_PROBABILITY:
-        print("Not running anything: no command is a confident match.")
+    print(f"Request: {text!r}", flush=True)
+    action = choose_action(text, devices)
+    if action is None:
+        print("Not running anything: no confident match.")
         sys.exit(1)
-    run = commands[choice]["run"]
-    print(f"Running {choice}: {run}", flush=True)
-    if not dry_run:
-        sys.exit(subprocess.run(run, shell=True).returncode)
+    data = dict(action.data)
+    if action.number_field:
+        number = number_in(text)
+        if number is None:
+            print(f"Not running {action.description!r}: the request has no number.")
+            sys.exit(1)
+        service_field, scale = action.number_field
+        data[service_field] = round(number * scale, 2)
+
+    print(f"Running: {action.description} -> {action.shell or action.service} {json.dumps(data) if data else ''}", flush=True)
+    if mode == "--dry-run":
+        return
+    if action.shell:
+        sys.exit(subprocess.run(action.shell, shell=True).returncode)
+    domain, service = action.service.split(".")
+    home_assistant(f"/api/services/{domain}/{service}", data)
 
 
 if __name__ == "__main__":

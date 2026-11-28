@@ -1,23 +1,28 @@
 ---
 name: voice-commands
-description: Use when Philip asks to add, change, remove, or debug a spoken voice command (Handy's Shift+Right Alt shortcut), or asks what voice commands exist.
+description: Use when Philip asks to add, change, or debug spoken voice commands (Handy's Shift+Right Alt shortcut), asks what they can control, or a voice command did the wrong thing.
 ---
 
 # Voice Commands
 
-Holding Shift and tapping Right Alt in Handy records a spoken command instead of a chat message. The `handy-to-omp` bridge (a user systemd service on WSL) sees that the dictation came from that shortcut and runs `voice-command "<text>"`. That calls a local decision model (Together AI's Tev1, a Jev-style "System One" model) through Ollama's `/v1/systemone` API: the request is the state, and the commands in `~/agent-config/dotfiles/voice-commands/commands.json` are the options of one Choice question, plus "none". The top option runs only when its probability is at least 0.6. Ollama's Choice questions take at most 26 options.
+Holding Shift and tapping Right Alt in Handy records a spoken command instead of a chat message. The `handy-to-omp` bridge (a user systemd service on WSL) sees that the dictation came from that shortcut and runs `voice-command "<text>"`.
 
-## Add or change a command
+`voice-command` controls everything in Home Assistant with no per-command setup:
 
-Edit `dotfiles/voice-commands/commands.json` in `~/agent-config`. Each entry is an id with:
+1. It reads every available Home Assistant entity (lights, scenes, vacuums, TV, switches, automations, and more) at request time, grouped by device. New devices work automatically.
+2. A local decision model, Together AI's Tev1 (`tev1:4b-q4_K_M` through Ollama's Jev-style `/v1/systemone` API), answers Choice questions: which device, then which of its actions. Devices with more than 23 actions (such as Automations) get an extra question for the entity first.
+3. Numbers ("set the office to 10%", "TV volume to twenty") come from the request text, not the model.
+4. Nothing runs unless the model gives its choice a probability of at least 0.5, and "none" is always an option.
 
-- `description`: what it does, in the words he might say. The model matches on this, so name the thing and the action clearly (for example "Office lamp: turn off").
-- `run`: a shell command. `~/.local/bin` is on the PATH, so `hue-room` and other launchers work.
+It calls Home Assistant at `http://debian:8123` with the long-lived token in `~/.config/voice-command/ha-token` on WSL (named `voice-command` in Home Assistant; revoke it there). The token never goes in this repo.
 
-Then check the match without running it: `voice-command --dry-run "<a phrase he might say>"`. It prints the top three options with their probabilities. Try a near-miss phrase too, such as the opposite action. Commit and push the change as usual for agent-config.
+## Check or debug
 
-## Debug
+- `voice-command --list` prints every device and action the model can choose from.
+- `voice-command --dry-run "<phrase>"` prints each question's top three options with probabilities, then what it would call, without running it.
+- `journalctl --user -u handy-to-omp -n 30` shows real dictations and the same output.
+- A wrong pick usually means unclear option wording. Fix the descriptions in `voice-command` (for example `DOMAIN_PHRASES` or the action text) rather than special-casing a phrase, then rerun a handful of dry-run phrases, including near misses and things that should match nothing.
 
-- `journalctl --user -u handy-to-omp -n 30` shows each dictation, whether it ran as a voice command, and the option probabilities `voice-command` printed.
-- A request below the confidence bar prints `Not running anything`. A failed model call means Ollama on Windows isn't running.
-- The model is `tev1:4b-q4_K_M` (about 4 GB of VRAM), kept loaded for 24 hours after each use; the first command after that takes a few seconds longer.
+## Shell shortcuts
+
+For things outside Home Assistant, add an entry to `dotfiles/voice-commands/commands.json` in `~/agent-config`: an id with a `description` (what it does, in words he might say) and `run` (a shell command; `~/.local/bin` is on the PATH). They are offered together as one more device. Commit and push as usual for agent-config.
