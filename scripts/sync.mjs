@@ -137,6 +137,12 @@ function managedItems(options) {
       source: path.join(repoRoot, "dotfiles", "omp", "PERSONALITY.md"),
       target: path.join(options.home, ".omp", "agent", "PERSONALITY.md"),
     },
+    {
+      label: "OMP Antigravity prompt workaround",
+      type: "file",
+      source: path.join(repoRoot, "dotfiles", "omp", "extensions", "antigravity-prompt-relocate.ts"),
+      target: path.join(options.home, ".omp", "agent", "extensions", "antigravity-prompt-relocate.ts"),
+    },
   ];
 
   if (process.platform !== "win32") {

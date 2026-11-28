@@ -50,6 +50,7 @@ No installer reloads Herdr, stops agents, or changes session state. Run `herdr s
 
 - `dotfiles/omp/bin/omp` → `~/.local/bin/omp`
 - `dotfiles/omp/PERSONALITY.md` → `~/.omp/agent/PERSONALITY.md`
+- `dotfiles/omp/extensions/antigravity-prompt-relocate.ts` → `~/.omp/agent/extensions/antigravity-prompt-relocate.ts` (moves omp's prompt out of the system instruction for `antigravity-cli`, which Google otherwise rejects with a false 429)
 - `dotfiles/bin/deploy-filmstream` → `~/.local/bin/deploy-filmstream`
 - `dotfiles/bin/hue-room` → `~/.local/bin/hue-room`
 - `dotfiles/bin/voice-command` → `~/.local/bin/voice-command` (controls Home Assistant by voice; extra shell shortcuts live in `dotfiles/voice-commands/commands.json`)
