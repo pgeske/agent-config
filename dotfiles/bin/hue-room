@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Control the lights in one Philips Hue room through the bridge that Home Assistant
+# on the `debian` host is paired with. The bridge address and API key are read from
+# Home Assistant's config there, so no credentials live on this machine.
+#
+# Usage: hue-room <room> <action> [scene name]
+#   actions: on | off | status | normal (stop any effect) | scene <name>
+#            | <effect> (fire, candle, sparkle, prism, opal, glisten, ...)
+set -euo pipefail
+
+if [[ $# -lt 2 ]]; then
+  sed -n '6,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+fi
+
+exec ssh debian "cd ~/containers/home-assistant/config && python3 - $(printf '%q ' "$@")" <<'PY'
+import json, sys, time
+
+import requests
+import urllib3
+
+urllib3.disable_warnings()  # the bridge uses a self-signed certificate
+
+room_name, action, *rest = sys.argv[1:]
+action = action.lower()
+
+entries = json.load(open(".storage/core.config_entries"))["data"]["entries"]
+hue = next(e for e in entries if e["domain"] == "hue")["data"]
+session = requests.Session()
+session.verify = False
+session.headers["hue-application-key"] = hue["api_key"]
+base = f"https://{hue['host']}/clip/v2/resource/"
+
+
+def get(kind):
+    return session.get(base + kind).json()["data"]
+
+
+def put(path, body):
+    errors = session.put(base + path, json=body).json()["errors"]
+    if errors:
+        sys.exit(f"Hue error: {errors}")
+
+
+rooms = {r["metadata"]["name"].lower(): r for r in get("room")}
+room = rooms.get(room_name.lower())
+if room is None:
+    sys.exit(f"No room named {room_name!r}. Rooms: {', '.join(sorted(rooms))}")
+device_ids = {c["rid"] for c in room["children"]}
+
+
+def room_lights():
+    return [l for l in get("light") if l["owner"]["rid"] in device_ids]
+
+
+if action == "scene":
+    wanted = " ".join(rest).lower()
+    scenes = {s["metadata"]["name"].lower(): s for s in get("scene") if s["group"]["rid"] == room["id"]}
+    if wanted not in scenes:
+        sys.exit(f"No scene {wanted!r}. Scenes: {', '.join(sorted(scenes))}")
+    # Scenes set color and brightness but can leave a running effect (like fire) on top.
+    for light in room_lights():
+        if light.get("effects", {}).get("status", "no_effect") != "no_effect":
+            put("light/" + light["id"], {"effects": {"effect": "no_effect"}})
+    put("scene/" + scenes[wanted]["id"], {"recall": {"action": "active"}})
+elif action != "status":
+    for light in room_lights():
+        if action == "on":
+            body = {"on": {"on": True}}
+        elif action == "off":
+            body = {"on": {"on": False}}
+        else:
+            effect = "no_effect" if action == "normal" else action
+            supported = light.get("effects", {}).get("status_values", [])
+            if effect not in supported:
+                sys.exit(f"{light['metadata']['name']} has no {effect!r} effect. Effects: {', '.join(supported)}")
+            body = {"on": {"on": True}, "effects": {"effect": effect}}
+        put("light/" + light["id"], body)
+
+if action != "status":
+    time.sleep(1)  # let the bridge report the new state
+for light in room_lights():
+    state = "on" if light["on"]["on"] else "off"
+    brightness = light.get("dimming", {}).get("brightness")
+    effect = light.get("effects", {}).get("status", "no_effect")
+    print(f"{light['metadata']['name']}: {state}, brightness {brightness}%, effect {effect}")
+PY

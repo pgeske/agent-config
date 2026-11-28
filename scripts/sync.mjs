@@ -154,6 +154,12 @@ function managedItems(options) {
         target: path.join(options.home, ".local", "bin", "deploy-filmstream"),
       },
       {
+        label: "Hue room lights command",
+        type: "file",
+        source: path.join(repoRoot, "dotfiles", "bin", "hue-room"),
+        target: path.join(options.home, ".local", "bin", "hue-room"),
+      },
+      {
         label: "OMP launcher",
         type: "file",
         source: path.join(repoRoot, "dotfiles", "omp", "bin", "omp"),

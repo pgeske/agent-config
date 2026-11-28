@@ -51,6 +51,7 @@ No installer reloads Herdr, stops agents, or changes session state. Run `herdr s
 - `dotfiles/omp/bin/omp` → `~/.local/bin/omp`
 - `dotfiles/omp/PERSONALITY.md` → `~/.omp/agent/PERSONALITY.md`
 - `dotfiles/bin/deploy-filmstream` → `~/.local/bin/deploy-filmstream`
+- `dotfiles/bin/hue-room` → `~/.local/bin/hue-room`
 - `dotfiles/zsh/zshrc` → `~/.zshrc`
 - `dotfiles/tmux/tmux.conf` → `~/.tmux.conf`
 - `dotfiles/tmux/tmux.conf.local` → `~/.tmux.conf.local`
