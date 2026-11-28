@@ -160,6 +160,12 @@ function managedItems(options) {
         target: path.join(options.home, ".local", "bin", "hue-room"),
       },
       {
+        label: "Voice command router",
+        type: "file",
+        source: path.join(repoRoot, "dotfiles", "bin", "voice-command"),
+        target: path.join(options.home, ".local", "bin", "voice-command"),
+      },
+      {
         label: "OMP launcher",
         type: "file",
         source: path.join(repoRoot, "dotfiles", "omp", "bin", "omp"),

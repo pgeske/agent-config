@@ -1,0 +1,26 @@
+{
+  "office_fire": {
+    "description": "Office lamp: flame / fire flicker effect",
+    "run": "hue-room office fire"
+  },
+  "office_candle": {
+    "description": "Office lamp: softer candle flicker effect",
+    "run": "hue-room office candle"
+  },
+  "office_warm": {
+    "description": "Office lamp: bright warm white (the Warm scene); also stops any effect",
+    "run": "hue-room office scene Warm"
+  },
+  "office_relax": {
+    "description": "Office lamp: dimmer, cozy, relaxing light (the Relax scene)",
+    "run": "hue-room office scene Relax"
+  },
+  "office_on": {
+    "description": "Office lamp: turn on",
+    "run": "hue-room office on"
+  },
+  "office_off": {
+    "description": "Office lamp: turn off",
+    "run": "hue-room office off"
+  }
+}

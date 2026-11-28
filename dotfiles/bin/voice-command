@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Run the command from commands.json that best matches a spoken request.
+
+A small local model (Ollama) picks the command. Its answer is constrained to the
+known command ids plus "none", so it can never invent a command to run.
+
+Usage: voice-command [--dry-run] <spoken text>
+"""
+import json
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
+MODEL = "qwen2.5:3b"
+# Keep the model loaded between requests so a command runs in well under a second.
+KEEP_ALIVE = "24h"
+COMMANDS_FILE = Path(__file__).resolve().parent.parent / "voice-commands" / "commands.json"
+
+SYSTEM_PROMPT = """You turn a spoken request into one home command.
+Pick the single command id whose description best matches what the speaker wants.
+Speech-to-text may mishear words, so match on meaning. Pay close attention to on versus off.
+Answer "none" when the request does not ask for any of these commands.
+
+Commands:
+{commands}"""
+
+
+def choose_command(text, commands):
+    listing = "\n".join(f"- {command_id}: {entry['description']}" for command_id, entry in commands.items())
+    request = {
+        "model": MODEL,
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0},
+        "format": {
+            "type": "object",
+            "properties": {"command": {"enum": [*commands, "none"]}},
+            "required": ["command"],
+        },
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT.format(commands=listing)},
+            {"role": "user", "content": text},
+        ],
+    }
+    http_request = urllib.request.Request(
+        OLLAMA_CHAT_URL, data=json.dumps(request).encode(), headers={"Content-Type": "application/json"}
+    )
+    # The first request after the model unloads also loads it, which can take a minute while gaming.
+    with urllib.request.urlopen(http_request, timeout=120) as response:
+        answer = json.load(response)["message"]["content"]
+    return json.loads(answer)["command"]
+
+
+def main():
+    args = sys.argv[1:]
+    dry_run = bool(args) and args[0] == "--dry-run"
+    text = " ".join(args[1:] if dry_run else args).strip()
+    if not text:
+        sys.exit(__doc__.strip().splitlines()[-1])
+
+    commands = json.loads(COMMANDS_FILE.read_text())
+    command_id = choose_command(text, commands)
+    if command_id == "none":
+        print(f"No command matches {text!r}.")
+        sys.exit(1)
+
+    run = commands[command_id]["run"]
+    print(f"{command_id}: {run}", flush=True)
+    if not dry_run:
+        sys.exit(subprocess.run(run, shell=True).returncode)
+
+
+if __name__ == "__main__":
+    main()
