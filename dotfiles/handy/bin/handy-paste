@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Handy external paste router for macOS.
+#
+# Default: pastes the transcript into the active Relay omp tmux pane and presses Enter.
+# One-shot override: if the mode file contains "cursor" (set by Hammerspoon on
+# Shift+Right Command), pastes directly at the current cursor without pressing Enter.
+set -euo pipefail
+
+export PATH="${PATH:+$PATH:}/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+if [ -z "${LC_ALL:-}" ] && [ -z "${LANG:-}" ]; then
+  export LC_ALL="en_US.UTF-8"
+  export LANG="en_US.UTF-8"
+fi
+
+text="${1-}"
+# Skip empty or whitespace-only transcripts so we never send a stray Enter.
+if [ -z "${text//[[:space:]]/}" ]; then
+  exit 0
+fi
+
+socket="${RELAY_TMUX_SOCKET:-relay}"
+agent_cmd="${HANDY_PASTE_AGENT_CMD:-omp}"
+enter_delay="${HANDY_PASTE_ENTER_DELAY:-0.15}"
+clipboard_delay="${HANDY_PASTE_CLIPBOARD_DELAY:-0.05}"
+mode_file="${HANDY_PASTE_MODE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/handy-paste/mode}"
+
+consume_mode() {
+  local mode="relay"
+  if [ -f "$mode_file" ]; then
+    local consumed="${mode_file}.consumed.$$"
+    if mv "$mode_file" "$consumed" 2>/dev/null; then
+      mode="$(head -n 1 "$consumed" 2>/dev/null | tr -d '\r\n' || printf 'relay')"
+      rm -f "$consumed"
+    fi
+  fi
+  printf '%s' "${mode:-relay}"
+}
+
+paste_at_cursor() {
+  printf '%s' "$text" | pbcopy
+  sleep "$clipboard_delay"
+
+  # Prefer Hammerspoon's eventtap (already granted Accessibility permission);
+  # fall back to System Events if Hammerspoon is not running.
+  if command -v hs >/dev/null 2>&1 && hs -c 'hs.eventtap.keyStroke({"cmd"}, "v", 0)' >/dev/null 2>&1; then
+    sleep "$clipboard_delay"
+    return 0
+  fi
+
+  osascript -e 'tell application "System Events" to keystroke "v" using command down' >/dev/null
+  sleep "$clipboard_delay"
+}
+
+find_relay_omp_pane() {
+  command -v tmux >/dev/null 2>&1 || return 1
+
+  local panes
+  panes="$(tmux -L "$socket" list-panes -a -F $'#{session_attached}\t#{window_active}\t#{pane_active}\t#{pane_in_mode}\t#{pane_id}\t#{pane_current_command}' 2>/dev/null || true)"
+  [ -n "$panes" ] || return 1
+
+  awk -F '\t' -v cmd="$agent_cmd" '
+    $6 != cmd { next }
+    {
+      attached = ($1 + 0) > 0
+      win_active = ($2 == "1")
+      pane_active = ($3 == "1")
+      in_mode = $4
+      pane_id = $5
+
+      if (attached && win_active && pane_active && best_rank > 1) {
+        best_rank = 1; best = pane_id "\t" in_mode
+      } else if (attached && win_active && best_rank > 2) {
+        best_rank = 2; best = pane_id "\t" in_mode
+      } else if (win_active && pane_active && best_rank > 3) {
+        best_rank = 3; best = pane_id "\t" in_mode
+      }
+    }
+    BEGIN { best_rank = 99; best = "" }
+    END { if (best != "") print best }
+  ' <<<"$panes"
+}
+
+paste_to_relay() {
+  local target pane_id pane_in_mode buf
+  target="$(find_relay_omp_pane || true)"
+  if [ -z "$target" ]; then
+    # Never blindly press Enter if Relay has no active omp pane; paste safely at cursor instead.
+    paste_at_cursor
+    return 0
+  fi
+
+  IFS=$'\t' read -r pane_id pane_in_mode <<<"$target"
+
+  if [ "$pane_in_mode" = "1" ]; then
+    tmux -L "$socket" send-keys -X -t "$pane_id" cancel 2>/dev/null || true
+  fi
+
+  buf="handy-dictation-$$"
+  printf '%s' "$text" | tmux -L "$socket" load-buffer -b "$buf" -
+  tmux -L "$socket" paste-buffer -p -d -b "$buf" -t "$pane_id"
+  sleep "$enter_delay"
+  tmux -L "$socket" send-keys -t "$pane_id" Enter
+}
+
+mode="$(consume_mode)"
+if [ "$mode" = "cursor" ]; then
+  paste_at_cursor
+else
+  paste_to_relay
+fi
