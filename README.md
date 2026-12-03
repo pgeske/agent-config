@@ -60,8 +60,12 @@ No installer reloads Herdr, stops agents, or changes session state. Run `herdr s
 - `dotfiles/nvim/` → `~/.config/nvim/` on macOS/Linux or `%LOCALAPPDATA%\nvim\` on Windows
 - `dotfiles/ghostty/config` → `~/.config/ghostty/config`
 - `dotfiles/herdr/config.toml` → `~/.config/herdr/config.toml` on macOS/Linux or `%APPDATA%\herdr\config.toml` on Windows
+- `dotfiles/handy/bin/handy-paste` → `~/.local/bin/handy-paste` (macOS)
+- `dotfiles/hammerspoon/init.lua` → `~/.hammerspoon/init.lua` (macOS)
 
 Static files use symlinks on macOS/Linux and copies on Windows.
+
+On macOS, `bootstrap.sh` also configures Handy to use `~/.local/bin/handy-paste` as its external paste script and runs Hammerspoon: `Right Command` dictates into the active Relay `omp` pane and presses Enter, while `Shift + Right Command` (to start or stop a recording) pastes directly at the current cursor without pressing Enter.
 
 Keep API keys, OAuth tokens, MCP credentials, and Herdr session state outside git.
 

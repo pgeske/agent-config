@@ -180,6 +180,23 @@ function managedItems(options) {
     );
   }
 
+  if (process.platform === "darwin") {
+    items.push(
+      {
+        label: "Handy paste router",
+        type: "file",
+        source: path.join(repoRoot, "dotfiles", "handy", "bin", "handy-paste"),
+        target: path.join(options.home, ".local", "bin", "handy-paste"),
+      },
+      {
+        label: "Hammerspoon config",
+        type: "file",
+        source: path.join(repoRoot, "dotfiles", "hammerspoon", "init.lua"),
+        target: path.join(options.home, ".hammerspoon", "init.lua"),
+      },
+    );
+  }
+
   return items;
 }
 

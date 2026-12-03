@@ -30,4 +30,9 @@ printf 'Installing shared skills and instructions...\n'
 printf 'Syncing Herdr, zsh, tmux, Neovim, and Ghostty configuration...\n'
 node scripts/sync.mjs
 
+if [ "$(uname -s)" = "Darwin" ]; then
+  printf 'Configuring Handy dictation routing...\n'
+  dotfiles/handy/install.sh
+fi
+
 printf '\nAgent setup is ready.\n'
