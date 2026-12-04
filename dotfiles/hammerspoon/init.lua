@@ -9,6 +9,9 @@
 
 require("hs.ipc")
 
+-- Shift + Right Command only works while Hammerspoon runs, so start it at login.
+hs.autoLaunch(true)
+
 local home = os.getenv("HOME")
 local stateDir = home .. "/.local/state/handy-paste"
 local modeFile = stateDir .. "/mode"
