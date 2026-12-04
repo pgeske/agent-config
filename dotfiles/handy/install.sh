@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Configures Handy on macOS to route pastes through ~/.local/bin/handy-paste
-# and ensures Hammerspoon is running with the synced init.lua.
+# Configures Handy on macOS to route pastes through ~/.local/bin/handy-paste,
+# pins its microphone to the built-in one, and ensures Hammerspoon is running
+# with the synced init.lua.
+#
+# Handy follows the system default input otherwise, which macOS switches to
+# AirPods whenever they connect. Recording from AirPods drops them into
+# call mode (Bluetooth SCO), which makes music and game audio stutter.
 set -euo pipefail
 
 SETTINGS_FILE="$HOME/Library/Application Support/com.pais.handy/settings_store.json"
 SCRIPT_PATH="$HOME/.local/bin/handy-paste"
+MICROPHONE="MacBook Pro Microphone"
 
 if [ ! -f "$SETTINGS_FILE" ]; then
   printf 'Skipping Handy setup: %s not found.\n' "$SETTINGS_FILE"
@@ -16,9 +22,12 @@ needs_update="$(
     const fs = require("node:fs");
     const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     const s = data.settings || {};
-    const ok = s.paste_method === "external_script" && s.external_script_path === process.argv[2];
+    const ok =
+      s.paste_method === "external_script" &&
+      s.external_script_path === process.argv[2] &&
+      s.selected_microphone === process.argv[3];
     process.stdout.write(ok ? "no" : "yes");
-  ' "$SETTINGS_FILE" "$SCRIPT_PATH"
+  ' "$SETTINGS_FILE" "$SCRIPT_PATH" "$MICROPHONE"
 )"
 
 if [ "$needs_update" = "yes" ]; then
@@ -37,14 +46,16 @@ if [ "$needs_update" = "yes" ]; then
     const fs = require("node:fs");
     const file = process.argv[1];
     const scriptPath = process.argv[2];
+    const microphone = process.argv[3];
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
     data.settings = data.settings || {};
     data.settings.paste_method = "external_script";
     data.settings.external_script_path = scriptPath;
+    data.settings.selected_microphone = microphone;
     const tmp = `${file}.tmp.${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
     fs.renameSync(tmp, file);
-  ' "$SETTINGS_FILE" "$SCRIPT_PATH"
+  ' "$SETTINGS_FILE" "$SCRIPT_PATH" "$MICROPHONE"
 
   if [ "$handy_was_running" = "1" ] && [ -d "/Applications/Handy.app" ]; then
     printf 'Restarting Handy...\n'
