@@ -36,6 +36,16 @@ The `~/.local/bin/omp` launcher wraps Homebrew's binary, falls back to `~/.local
 
 OMP's `config.yml`, `models.yml`, credential database, and `mcp.json` stay machine-local and are not touched by sync.
 
+To use the lighter [GPT-6.3 Astra prompt](dotfiles/omp/templates/gpt-6.3-astra.md) after bootstrap, merge these settings into `~/.omp/agent/config.yml` and restart OMP. The template only affects GPT-6.3 Astra. Medium verbosity applies to OpenAI Responses and Codex models.
+
+```yaml
+textVerbosity: medium
+systemPromptTemplates:
+  gpt-6.3-astra: ~/.omp/agent/templates/gpt-6.3-astra.md
+```
+
+The template follows [OpenAI's prompting guidance](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra#prompting-best-practices). An explicit system prompt, `SYSTEM.md` or `SYSTEM_TEMPLATE.md` takes precedence. Remove the `gpt-6.3-astra` entry to go back to OMP's default prompt.
+
 In tmux, each tab ends with an omp status mark: omp's own animated spinner (yellow) while omp works, a green `●` when a turn finishes or omp asks a question while you're elsewhere, and nothing once you've seen it. Opening the tab clears the dot; the tab you're on only ever shows the spinner. tmux never beeps for these bells. Turns that stop with an error only get the dot if omp's `error.notify` setting is on (off by default). The same marks show in the `prefix + k` window picker.
 
 ## Herdr
@@ -50,6 +60,7 @@ No installer reloads Herdr, stops agents, or changes session state. Run `herdr s
 
 - `dotfiles/omp/bin/omp` → `~/.local/bin/omp`
 - `dotfiles/omp/PERSONALITY.md` → `~/.omp/agent/PERSONALITY.md`
+- `dotfiles/omp/templates/gpt-6.3-astra.md` → `~/.omp/agent/templates/gpt-6.3-astra.md`
 - `dotfiles/omp/extensions/antigravity-prompt-relocate.ts` → `~/.omp/agent/extensions/antigravity-prompt-relocate.ts` (moves omp's prompt out of the system instruction for `antigravity-cli`, which Google otherwise rejects with a false 429)
 - `dotfiles/bin/deploy-filmstream` → `~/.local/bin/deploy-filmstream`
 - `dotfiles/bin/hue-room` → `~/.local/bin/hue-room`

@@ -138,6 +138,12 @@ function managedItems(options) {
       target: path.join(options.home, ".omp", "agent", "PERSONALITY.md"),
     },
     {
+      label: "OMP GPT-6.3 Astra template",
+      type: "file",
+      source: path.join(repoRoot, "dotfiles", "omp", "templates", "gpt-6.3-astra.md"),
+      target: path.join(options.home, ".omp", "agent", "templates", "gpt-6.3-astra.md"),
+    },
+    {
       label: "OMP Antigravity prompt workaround",
       type: "file",
       source: path.join(repoRoot, "dotfiles", "omp", "extensions", "antigravity-prompt-relocate.ts"),
