@@ -61,6 +61,7 @@ Correctness is necessary, but not sufficient. Code should make sense to a review
 - Sign commits and verify signatures before pushing. Use new commits for feedback on shared work rather than amending it unless asked.
 - Prefer native `gh stack` support for stacked PRs.
 - Do not post public GitHub comments, reviews, approvals, or merges without explicit authorization in the current conversation. For authorized review feedback, prefer pending inline comments on changed lines.
+- **Ship changes to Relay itself (`pgeske/relay`) by default** unless I say otherwise. This is standing permission to commit, merge to `main` after required checks and approvals, push, and publish the next release using the repo's release process. Install it on this machine with `relay update` and verify the version and changed behavior before reporting completion. Leave the board's **Ship It** button to me; don't wait for it to release. This exception doesn't apply to other projects tracked in Relay.
 - Keep secrets, private artifacts, and local machine paths out of published material.
 - Respect required checks, approvals, and branch protection. Never bypass protections or force an admin merge without explicit authorization for that action.
 
