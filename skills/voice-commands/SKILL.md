@@ -1,11 +1,11 @@
 ---
 name: voice-commands
-description: Use when Philip asks to add, change, or debug spoken voice commands (Handy's Shift+Right Alt shortcut), asks what they can control, or a voice command did the wrong thing.
+description: Use when Philip asks to add, change, or debug spoken voice commands (Handy's Ctrl+Shift+Space shortcut), asks what they can control, or a voice command did the wrong thing.
 ---
 
 # Voice Commands
 
-Holding Shift and tapping Right Alt in Handy records a spoken command instead of a chat message. The `handy-to-omp` bridge (a user systemd service on WSL) sees that the dictation came from that shortcut and runs `voice-command "<text>"`.
+On Windows, Ctrl+Shift+Space in Handy records a spoken command instead of a chat message. The `handy-to-omp` bridge (a user systemd service on WSL) sees that the dictation came from that shortcut and runs `voice-command "<text>"`. Right Command (Right Alt) now belongs to Relay Home for dictation; Shift with that key leaves a draft, not a voice command.
 
 `voice-command` controls everything in Home Assistant with no per-command setup:
 
