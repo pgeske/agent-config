@@ -49,8 +49,8 @@ test_install_all_links_skills_and_agents() (
     "$home_dir/.omp/agent/AGENTS.md" \
     "$ROOT_DIR/AGENTS.md"
   assert_symlink_target \
-    "$home_dir/.omp/agent/skills/herdr" \
-    "$ROOT_DIR/skills/herdr"
+    "$home_dir/.omp/agent/skills/home-lights" \
+    "$ROOT_DIR/skills/home-lights"
   assert_symlink_target \
     "$home_dir/.claude/skills/agent-config-workflow" \
     "$ROOT_DIR/skills/agent-config-workflow"
@@ -73,14 +73,14 @@ test_named_skill_install_still_installs_agents() (
   home_dir=$(mktemp -d)
   trap 'rm -rf "$home_dir"' EXIT
 
-  run_install "$home_dir" herdr
+  run_install "$home_dir" home-lights
 
   assert_symlink_target \
     "$home_dir/.config/opencode/AGENTS.md" \
     "$ROOT_DIR/AGENTS.md"
   assert_symlink_target \
-    "$home_dir/.config/opencode/skills/herdr" \
-    "$ROOT_DIR/skills/herdr"
+    "$home_dir/.config/opencode/skills/home-lights" \
+    "$ROOT_DIR/skills/home-lights"
   [[ ! -e "$home_dir/.config/opencode/skills/agent-config-workflow" ]]
 )
 

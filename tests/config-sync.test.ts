@@ -39,17 +39,6 @@ test("config sync targets LOCALAPPDATA for Neovim on Windows", { skip: process.p
   }
 });
 
-test("config sync targets APPDATA for Herdr on Windows", { skip: process.platform !== "win32" }, async () => {
-  const appData = await mkdtemp(join(tmpdir(), "agent-config-sync-appdata-"));
-  try {
-    const { stdout } = await runSync(["--dry-run", "--mode", "copy"], { APPDATA: appData });
-
-    assert.match(stdout, new RegExp(`Herdr config: ${escapeRegExp(join(appData, "herdr", "config.toml"))}`));
-  } finally {
-    await rm(appData, { recursive: true, force: true });
-  }
-});
-
 function escapeRegExp(input: string) {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -57,7 +46,7 @@ function escapeRegExp(input: string) {
 test("config sync copies managed dotfiles into a fake home", async () => {
   const home = await mkdtemp(join(tmpdir(), "agent-config-sync-copy-"));
   try {
-    const env = { LOCALAPPDATA: join(home, "AppData", "Local"), APPDATA: join(home, "AppData", "Roaming") };
+    const env = { LOCALAPPDATA: join(home, "AppData", "Local") };
     const args = ["--home", home, "--config-home", join(home, ".config"), "--mode", "copy"];
     const first = await runSync(args, env);
 
@@ -68,17 +57,13 @@ test("config sync copies managed dotfiles into a fake home", async () => {
       : join(home, ".config", "nvim");
     assert.equal(await readFile(join(nvimTarget, "init.lua"), "utf8"), await readFile(join(repoRoot, "dotfiles", "nvim", "init.lua"), "utf8"));
     assert.equal(await readFile(join(home, ".config", "ghostty", "config"), "utf8"), await readFile(join(repoRoot, "dotfiles", "ghostty", "config"), "utf8"));
-    const herdrTarget = process.platform === "win32"
-      ? join(home, "AppData", "Roaming", "herdr", "config.toml")
-      : join(home, ".config", "herdr", "config.toml");
-    assert.equal(await readFile(herdrTarget, "utf8"), await readFile(join(repoRoot, "dotfiles", "herdr", "config.toml"), "utf8"));
     if (process.platform !== "win32") {
       assert.equal(await readFile(join(home, ".local", "bin", "omp"), "utf8"), await readFile(join(repoRoot, "dotfiles", "omp", "bin", "omp"), "utf8"));
     }
 
     const second = await runSync(args, env);
     assert.match(second.stdout, /= Neovim config/);
-    assert.match(second.stdout, /= Herdr config/);
+    assert.match(second.stdout, /= Ghostty config/);
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -97,29 +82,29 @@ test("config sync symlinks managed dotfiles on non-Windows platforms", { skip: p
   }
 });
 
-test("config sync backs up only the replaced Herdr config", { skip: process.platform === "win32" }, async () => {
-  const home = await mkdtemp(join(tmpdir(), "agent-config-herdr-"));
+test("config sync backs up only the replaced Ghostty config", { skip: process.platform === "win32" }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "agent-config-ghostty-"));
   try {
-    const herdr = join(home, ".config", "herdr");
-    await mkdir(herdr, { recursive: true });
-    await writeFile(join(herdr, "config.toml"), "user config");
-    await writeFile(join(herdr, "session.json"), "user session state");
+    const ghostty = join(home, ".config", "ghostty");
+    await mkdir(ghostty, { recursive: true });
+    await writeFile(join(ghostty, "config"), "user config");
+    await writeFile(join(ghostty, "session.json"), "user session state");
     const args = ["--home", home, "--config-home", join(home, ".config"), "--mode", "symlink"];
 
     await runSync([...args, "--dry-run"]);
-    assert.equal(await readFile(join(herdr, "config.toml"), "utf8"), "user config");
-    assert.deepEqual((await readdir(herdr)).sort(), ["config.toml", "session.json"]);
+    assert.equal(await readFile(join(ghostty, "config"), "utf8"), "user config");
+    assert.deepEqual((await readdir(ghostty)).sort(), ["config", "session.json"]);
 
     await runSync(args);
-    assert.equal(await readlink(join(herdr, "config.toml")), join(repoRoot, "dotfiles", "herdr", "config.toml"));
-    const backups = (await readdir(herdr)).filter((name) => name.startsWith("config.toml.bak-"));
+    assert.equal(await readlink(join(ghostty, "config")), join(repoRoot, "dotfiles", "ghostty", "config"));
+    const backups = (await readdir(ghostty)).filter((name) => name.startsWith("config.bak-"));
     assert.equal(backups.length, 1);
-    assert.equal(await readFile(join(herdr, backups[0]!), "utf8"), "user config");
-    assert.equal(await readFile(join(herdr, "session.json"), "utf8"), "user session state");
+    assert.equal(await readFile(join(ghostty, backups[0]!), "utf8"), "user config");
+    assert.equal(await readFile(join(ghostty, "session.json"), "utf8"), "user session state");
 
     const second = await runSync(args);
-    assert.match(second.stdout, /= Herdr config/);
-    assert.equal((await readdir(herdr)).length, 3);
+    assert.match(second.stdout, /= Ghostty config/);
+    assert.equal((await readdir(ghostty)).length, 3);
   } finally {
     await rm(home, { recursive: true, force: true });
   }

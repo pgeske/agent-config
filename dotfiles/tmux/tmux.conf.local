@@ -576,14 +576,6 @@ set-window-option -g window-status-bell-style 'fg=#c6d0f5,bg=#51576d,none,unders
 #   (blank)    - idle and already seen.
 # Working wins over done, so a tab that resumed work shows the spinner again. The
 # tab you're on never shows the dot: being on it counts as having seen it.
-# A tmux server started from inside Herdr keeps that Herdr pane's identity in
-# its global environment. omp then notifies Herdr instead of ringing the bell,
-# so the done dot never shows. tmux is the multiplexer here, so drop it.
-set-environment -gu HERDR_ENV
-set-environment -gu HERDR_PANE_ID
-set-environment -gu HERDR_TAB_ID
-set-environment -gu HERDR_WORKSPACE_ID
-set-environment -gu HERDR_SOCKET_PATH
 set-window-option -g monitor-bell on
 set-option -g bell-action none  # keep the tab flag, never beep
 # Spinner frame of the window's first working omp pane; empty when none works.

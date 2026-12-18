@@ -27,7 +27,7 @@ npm ci --ignore-scripts
 printf 'Installing shared skills and instructions...\n'
 ./install.sh --force --prune
 
-printf 'Syncing Herdr, zsh, tmux, Neovim, and Ghostty configuration...\n'
+printf 'Syncing zsh, tmux, Neovim, and Ghostty configuration...\n'
 node scripts/sync.mjs
 
 if [ "$(uname -s)" = "Darwin" ]; then

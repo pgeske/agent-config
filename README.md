@@ -1,10 +1,10 @@
 # Agent Config
 
-Personal agent instructions, skills, Herdr, tmux, terminal, and editor setup. The repository is designed to be cloned onto a new machine and safely re-applied as the setup evolves.
+Personal agent instructions, skills, tmux, terminal, and editor setup. The repository is designed to be cloned onto a new machine and safely re-applied as the setup evolves.
 
 ## Fresh machine
 
-Prerequisites: Git, Node.js, npm, and [OMP](https://github.com/can1357/oh-my-pi) (`brew install can1357/tap/omp`). Herdr, Ghostty, tmux, and Neovim are optional but recommended.
+Prerequisites: Git, Node.js, npm, and [OMP](https://github.com/can1357/oh-my-pi) (`brew install can1357/tap/omp`). Ghostty, tmux, and Neovim are optional but recommended.
 
 ```bash
 git clone https://github.com/pgeske/agent-config.git ~/agent-config
@@ -26,7 +26,7 @@ git pull --ff-only
 ./bootstrap.sh
 ```
 
-`bootstrap.sh` is idempotent. It installs this repository's dev dependencies, links shared skills and `AGENTS.md` into supported agents (OMP, Claude Code, Codex, OpenCode), and syncs Herdr, zsh, tmux, Neovim, and Ghostty configuration. Existing dotfiles are backed up as `.bak-<timestamp>` before replacement. Preview changes with `npm run sync:dry-run`.
+`bootstrap.sh` is idempotent. It installs this repository's dev dependencies, links shared skills and `AGENTS.md` into supported agents (OMP, Claude Code, Codex, OpenCode), and syncs zsh, tmux, Neovim, and Ghostty configuration. Existing dotfiles are backed up as `.bak-<timestamp>` before replacement. Preview changes with `npm run sync:dry-run`.
 
 ## OMP
 
@@ -48,12 +48,6 @@ The template follows [OpenAI's prompting guidance](https://developers.openai.com
 
 In tmux, each tab ends with an omp status mark: omp's own animated spinner (yellow) while omp works, a green `●` when a turn finishes or omp asks a question while you're elsewhere, and nothing once you've seen it. Opening the tab clears the dot; the tab you're on only ever shows the spinner. tmux never beeps for these bells. Turns that stop with an error only get the dot if omp's `error.notify` setting is on (off by default). The same marks show in the `prefix + k` window picker.
 
-## Herdr
-
-Install [Herdr](https://herdr.dev) separately (config verified with 0.8.2). Only `config.toml` is managed, not the whole Herdr directory. The config keeps Ctrl+A, Cmd+Shift+[ / ] tab switching, Ctrl+N new tab, symbol status indicators, in-Herdr notifications, and the built-in Dracula theme. Herdr is the default subagent launcher: fresh named agents in new unfocused tabs, with isolated worktrees for file changes.
-
-No installer reloads Herdr, stops agents, or changes session state. Run `herdr server reload-config` yourself when ready to apply config changes without closing panes.
-
 ## Managed configuration
 
 `npm run sync` manages:
@@ -70,7 +64,6 @@ No installer reloads Herdr, stops agents, or changes session state. Run `herdr s
 - `dotfiles/tmux/tmux.conf.local` → `~/.tmux.conf.local`
 - `dotfiles/nvim/` → `~/.config/nvim/` on macOS/Linux or `%LOCALAPPDATA%\nvim\` on Windows
 - `dotfiles/ghostty/config` → `~/.config/ghostty/config`
-- `dotfiles/herdr/config.toml` → `~/.config/herdr/config.toml` on macOS/Linux or `%APPDATA%\herdr\config.toml` on Windows
 - `dotfiles/handy/bin/handy-paste` → `~/.local/bin/handy-paste` (macOS)
 - `dotfiles/hammerspoon/init.lua` → `~/.hammerspoon/init.lua` (macOS)
 
@@ -78,7 +71,7 @@ Static files use symlinks on macOS/Linux and copies on Windows.
 
 On macOS, `bootstrap.sh` also configures Handy to use `~/.local/bin/handy-paste` as its external paste script and runs Hammerspoon: `Right Command` dictates into the active Relay `omp` pane and presses Enter, while `Shift + Right Command` (to start or stop a recording) pastes directly at the current cursor without pressing Enter.
 
-Keep API keys, OAuth tokens, MCP credentials, and Herdr session state outside git.
+Keep API keys, OAuth tokens, and MCP credentials outside git.
 
 ## Safe testing
 

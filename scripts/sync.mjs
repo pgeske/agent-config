@@ -56,7 +56,6 @@ function parseArgs(argv) {
   options.home = resolveUserPath(options.home, currentHome);
   options.configHome = resolveUserPath(options.configHome ?? process.env.XDG_CONFIG_HOME ?? path.join(options.home, ".config"), options.home);
   options.localAppData = resolveUserPath(defaultAppData(options.home, currentHome, "LOCALAPPDATA", "Local"), options.home);
-  options.roamingAppData = resolveUserPath(defaultAppData(options.home, currentHome, "APPDATA", "Roaming"), options.home);
   if (options.mode === "auto") options.mode = process.platform === "win32" ? "copy" : "symlink";
   return options;
 }
@@ -80,12 +79,6 @@ function neovimConfigTarget(options, platform = process.platform) {
   return path.join(options.configHome, "nvim");
 }
 
-// Herdr reads %APPDATA%\herdr\config.toml on Windows instead of the XDG path.
-function herdrConfigTarget(options, platform = process.platform) {
-  if (platform === "win32") return path.join(options.roamingAppData, "herdr", "config.toml");
-  return path.join(options.configHome, "herdr", "config.toml");
-}
-
 function requireValue(argv, index, flag) {
   const value = argv[index];
   if (!value || value.startsWith("--")) throw new Error(`${flag} requires a value`);
@@ -100,12 +93,6 @@ function resolveUserPath(input, home) {
 
 function managedItems(options) {
   const items = [
-    {
-      label: "Herdr config",
-      type: "file",
-      source: path.join(repoRoot, "dotfiles", "herdr", "config.toml"),
-      target: herdrConfigTarget(options),
-    },
     {
       label: "tmux config",
       type: "file",

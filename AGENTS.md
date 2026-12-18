@@ -52,7 +52,7 @@ Correctness is necessary, but not sufficient. Code should make sense to a review
 - Investigate and validate in proportion to the change. Prefer focused checks during iteration, and report what was tested and any meaningful gaps.
 - Start searches narrowly. Avoid broad home-directory scans and open-ended watches or polling unless asked.
 - Keep commit, push, merge, and deploy operations separate so partial progress is clear.
-- Delegate only when asked, using the `herdr` skill and CLI. It covers session setup, worktree isolation, and coordination. Do not control Herdr from outside a Herdr-managed pane.
+- Delegate only when asked. Use the requested agent directly, such as the Codex CLI.
 - Leave delegated sessions open for inspection.
 
 ## Git and Publishing
