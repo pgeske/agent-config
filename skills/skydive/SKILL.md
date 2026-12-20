@@ -13,7 +13,9 @@ Use this for desktop interaction, not ordinary shell work, static research, or a
 
 ## Run
 
-Call `node ~/agent-config/skills/skydive/dispatch.mjs 'Open Calculator and show 246 + 137. Report the displayed number.'` with the actual task as **one literal argument** (single line, at most 800 UTF-16 units). Use an argument array for dynamic text, not shell interpolation. Allow 140 seconds. No argument checks readiness without submitting anything.
+In OMP use `skydive_run` with one literal `task` (one line, at most 800 UTF-16 units). On Windows, if normal access is denied, the first task requests a Windows approval prompt for a Skydive-only helper. Leave that prompt to Philip. Approval lasts until session switch, shutdown or 15 minutes idle. It never substitutes for approval of an action. If declined, don't request elevation again for that task.
+
+Without that tool use `node ~/agent-config/skills/skydive/dispatch.mjs 'Open Calculator and show 246 + 137. Report the displayed number.'` with the actual task as one literal argument. Use an argument array for dynamic text, not shell interpolation. This path never elevates. No argument checks readiness without submitting anything.
 
 - `fallback`: nothing was submitted. Continue the original request with built-in computer use, including the existing Windows bridge when needed. Preserve open drafts. If the machine is being used, don't compete for control.
 - `busy`: leave the active session alone. Wait for a handoff before acting.

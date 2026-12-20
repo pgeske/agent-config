@@ -131,6 +131,12 @@ function managedItems(options) {
       target: path.join(options.home, ".omp", "agent", "templates", "gpt-6.3-astra.md"),
     },
     {
+      label: "OMP Skydive session tool",
+      type: "file",
+      source: path.join(repoRoot, "dotfiles", "omp", "extensions", "skydive.ts"),
+      target: path.join(options.home, ".omp", "agent", "extensions", "skydive.ts"),
+    },
+    {
       label: "OMP Antigravity prompt workaround",
       type: "file",
       source: path.join(repoRoot, "dotfiles", "omp", "extensions", "antigravity-prompt-relocate.ts"),
