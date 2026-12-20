@@ -78,6 +78,8 @@ Write PR bodies to a Markdown file and use `--body-file` so formatting survives 
 
 ## Configuration and Tools
 
+- For desktop or computer-use tasks on Mac or Windows (including WSL), use the `skydive` skill first. This is my standing request to delegate that work to ChatGPT Skydive. Use existing computer controls if unavailable, unsafe, or explicitly requested. Never replay a possibly submitted task. Keep all approval requirements, including asking before creating or configuring credentials or changing security settings.
+
 - `~/agent-config` is the source of truth for shared instructions, skills, and machine setup. Edit sources there, not installed copies or symlinks. Use `agent-config-workflow` and run `~/agent-config/bootstrap.sh` after changes.
 - Finish every `~/agent-config` change by committing it (signed), landing it on `main`, and pushing, without asking first. Batch related edits into one commit when the work is done so uncommitted changes don't pile up. This overrides the general rule above about keeping commit, push, and merge separate.
 - Keep credentials and machine-local configuration out of that repository. Personal repositories normally live under `~/repositories`.
