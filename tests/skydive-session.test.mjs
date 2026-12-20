@@ -27,7 +27,7 @@ function fakeHelper(mode = 'ready') {
   child.stdin.on('data', line => {
     if (line.toString() === 'status\n') {
       if (mode === 'busy') reply({ state: 'active', ready: false });
-      else if (mode === 'draft' && child.tasks.length) reply({ state: 'idle', draft: true, ready: false });
+      else if (['draft', 'changed'].includes(mode) && child.tasks.length) reply({ state: 'idle', draft: true, ready: false });
       else reply({ state: 'idle', ready: true, result_store: true });
       return;
     }
@@ -35,6 +35,8 @@ function fakeHelper(mode = 'ready') {
     child.tasks.push(task);
     if (mode === 'disconnect') child.stdout.end();
     else if (mode === 'draft') reply({ state: 'unconfirmed', id: 'ZK123456' });
+    else if (mode === 'changed') reply({ state: 'not_sent', reason: 'focus_lost', id: 'ZK123456' });
+    else if (mode === 'blocked') reply({ state: 'not_sent', reason: 'keyboard_unavailable', id: 'ZK123456' });
     else reply({ state: 'result', id: 'ZK123456', request_matched: true, source: 'skydive_task_title', text: task });
   });
   child.stdin.on('finish', () => child.stdout.end());
@@ -93,6 +95,17 @@ test('a stranded draft keeps the original ticket and blocks the next task', { sk
   assert.deepEqual(await session.run('second'), { route: 'busy', reason: 'draft_present' });
   assert.deepEqual(helper.tasks, ['first']);
   session.close();
+});
+
+test('a failed keyboard check never switches drivers or repeats input', { skip: process.platform === 'win32' }, async () => {
+  for (const mode of ['blocked', 'changed']) {
+    const helper = fakeHelper(mode);
+    const session = createSession(() => helper);
+    const reason = mode === 'changed' ? { reason: 'draft_present', stoppedAt: 'focus_lost' } : { reason: 'keyboard_unavailable' };
+    assert.deepEqual(await session.run('one'), { route: 'busy', id: 'ZK123456', ...reason });
+    assert.deepEqual(helper.tasks, ['one']);
+    session.close();
+  }
 });
 
 test.after(() => rmSync(home, { recursive: true, force: true }));

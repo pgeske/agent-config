@@ -1,0 +1,163 @@
+MIT License
+
+Copyright (c) 2026 Wangnov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/Client.cs b/Client.cs
+index afdd22f..9b9ebdc 100644
+--- a/Client.cs
++++ b/Client.cs
+@@ -106,27 +106,53 @@ internal sealed class Client {
+     }
+-    internal void Enter(string text) {
++    string OpenEditor(out Snapshot editor) {
++        editor=null;
+         var s=Read();
+-        if(s.Blocked) throw new InvalidOperationException("Windows 拒绝访问 Skydive 控件，请从有权限的终端运行 skydive status。未派发。");
+-        if(s.Setup) throw new InvalidOperationException("请先在 Set Up Skydive 窗口完成设置。未派发。");
+-        if(s.State=="closed") throw new InvalidOperationException("请先从开始菜单打开 Skydive。未派发。");
+-        if(s.HasDraft) throw new InvalidOperationException("保留了已有草稿，未派发。");
+-        if(!s.Ready) throw new InvalidOperationException("Skydive 正忙或输入框不可用，请打开 Control computer 并检查 status。未派发。");
++        if(!s.Ready) return "not_idle";
++        if(!Native.InputIdle()) return "input_active";
+         if(s.Field==null) {
+             var open=s.OpenButton.GetCurrentPattern(10000) as IUIAutomationInvokePattern;
+-            if(open==null) throw new InvalidOperationException("请手动展开 Control computer。未派发。");
++            if(open==null) return "cannot_expand";
+             open.Invoke();
+-            for(int i=0;i<25 && s.Field==null;++i) { Thread.Sleep(120); s=Read(); if(s.Stopped || s.Working) break; }
+         }
+-        if(!s.Ready || s.Field==null || s.Value==null || s.Value.CurrentValue!="")
+-            throw new InvalidOperationException("未找到空白的任务输入框，未派发。");
+-        s.Field.SetFocus();
+-        Thread.Sleep(180);
+-        s=Read();
+-        if(!s.Ready || !Focused(s) || s.Value==null || s.Value.CurrentValue!="")
+-            throw new InvalidOperationException("无法确认空白输入框已聚焦。未派发。");
+-        s.Value.SetValue(text);
+-        Thread.Sleep(200);
+-        s=Read();
+-        if(s.State!="idle" || !Focused(s) || s.Value==null || s.Value.CurrentValue!=text || !Native.Submit(pid,s.Root))
+-            throw new InvalidOperationException("无法验证草稿、焦点或回车权限。未自动重试，请检查 Skydive 输入框。");
++        // The first visible control can disappear during the WinUI transition.
++        // Only pin an editor that is empty and editable across two reads.
++        for(int i=0;i<25;i++) {
++            Thread.Sleep(120);
++            var next=Read();
++            if(next.HasDraft) return "draft_present";
++            if(next.Ambiguous || next.Stopped || next.Working || next.Blocked || next.Setup)
++                return "not_idle";
++            if(s.Ready && next.Ready && s.Field!=null && next.Field!=null && next.Root==s.Root &&
++               api.CompareElements(s.Field,next.Field)!=0 && next.Value.CurrentValue=="") {
++                if(!Focused(next)) {
++                    if(!Native.InputIdle()) return "input_active";
++                    next.Field.SetFocus();
++                }
++                editor=next;
++                return null;
++            }
++            s=next;
++        }
++        return "expand_timeout";
++    }
++
++    internal string Enter(string text) {
++        if(!Submission.WaitForHandoff(Native.InputIdle)) return "input_active";
++        Snapshot editor;
++        try {
++            string problem=OpenEditor(out editor);
++            if(problem!=null) return problem;
++        } catch(COMException) { return "editor_not_ready"; }
++        return Submission.Send(text, expected => {
++            var now=Read();
++            if(now.State!="idle") return "not_idle";
++            if(now.ReadOnly || now.Field==null || now.Value==null) return "editor_unavailable";
++            if(now.Root!=editor.Root || api.CompareElements(editor.Field,now.Field)==0)
++                return "editor_changed";
++            if((expected=="" && now.HasDraft) || now.Value.CurrentValue!=expected)
++                return "draft_changed";
++            return Focused(now) ? null : "focus_lost";
++        }, () => Native.KeyboardTarget(pid,editor.Root),
++           () => editor.Value.SetValue(text),
++           target => Native.Submit(pid,editor.Root,target));
+     }
+diff --git a/Native.cs b/Native.cs
+index 80336a9..c28fdf7 100644
+--- a/Native.cs
++++ b/Native.cs
+@@ -94,3 +94,10 @@ internal static class Native {
+-    // Never send a global key. Recheck the foreground app and its focused child.
+-    internal static bool Submit(int pid, IntPtr root) {
++    [StructLayout(LayoutKind.Sequential)]
++    struct LastInput { public uint size, tick; }
++    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput input);
++    internal static bool InputIdle() {
++        var input=new LastInput {size=(uint)Marshal.SizeOf(typeof(LastInput))};
++        return GetLastInputInfo(ref input) && unchecked((uint)Environment.TickCount-input.tick)>=750;
++    }
++    // UIA focus alone does not imply that the WinUI host can receive Enter.
++    internal static IntPtr KeyboardTarget(int pid, IntPtr root) {
+         int owner;
+@@ -99,7 +106,13 @@ internal static class Native {
+         var thread=GetWindowThreadProcessId(fg,out owner);
+-        if(owner!=pid || fg!=root || !IsOfficial(pid) || !GetGUIThreadInfo(thread,ref info) ||
+-            info.focus==IntPtr.Zero || Pid(info.focus)!=pid || info.menuOwner!=IntPtr.Zero) return false;
+-        foreach(int key in new int[]{16,17,18,91,92}) if (GetAsyncKeyState(key)<0) return false;
+-        if(!PostMessage(info.focus,0x100,(IntPtr)13,(IntPtr)0x001C0001)) return false;
+-        PostMessage(info.focus,0x101,(IntPtr)13,(IntPtr)0xC01C0001L);
++        if(owner!=pid || fg!=root || !IsOfficial(pid) || !HasDesktop() || !InputIdle() || !GetGUIThreadInfo(thread,ref info) ||
++            info.focus==IntPtr.Zero || Pid(info.focus)!=pid || info.menuOwner!=IntPtr.Zero) return IntPtr.Zero;
++        foreach(int key in new int[]{13,16,17,18,91,92}) if (GetAsyncKeyState(key)<0) return IntPtr.Zero;
++        return info.focus;
++    }
++
++    // Never send a global key or redirect it to a newly focused window.
++    internal static bool Submit(int pid, IntPtr root, IntPtr target) {
++        if(target==IntPtr.Zero || KeyboardTarget(pid,root)!=target) return false;
++        if(!PostMessage(target,0x100,(IntPtr)13,(IntPtr)0x001C0001)) return false;
++        PostMessage(target,0x101,(IntPtr)13,(IntPtr)0xC01C0001L);
+         return true;
+diff --git a/Program.cs b/Program.cs
+index 30f8312..b9d6bb9 100644
+--- a/Program.cs
++++ b/Program.cs
+@@ -9,3 +9,3 @@ using System.Web.Script.Serialization;
+ internal static class Program {
+-    const string Version="0.3.0";
++    const string Version="0.3.0+omp.1";
+     static string currentId;
+@@ -100,3 +100,4 @@ internal static class Program {
+                 currentId=t.Id;
+-                client.Enter(request);
++                string blocked=client.Enter(request);
++                if(blocked!=null) return Print(new {id=t.Id,state="not_sent",reason=blocked},2);
+                 return Poll(db,t,c);
+@@ -107,2 +108,4 @@ internal static class Program {
+     public static int Main(string[] args) {
++        // The OMP helper invokes Main repeatedly in one process.
++        currentId=null;
+         Console.OutputEncoding=new UTF8Encoding(false);
+diff --git a/Tests.cs b/Tests.cs
+--- a/Tests.cs
++++ b/Tests.cs
+@@ -55,2 +55,3 @@ internal static class Tests {
+     static int Main() {
++        SubmissionTests.Run();
+         Console.OutputEncoding=new UTF8Encoding(false);

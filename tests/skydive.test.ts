@@ -29,7 +29,7 @@ echo "$REPLY"
   assert.equal(run(ready, result, []).route, "ready");
   assert.equal(run({ state: "access_denied" }).route, "fallback");
   assert.equal(run({ ...ready, result_store: false }).route, "fallback");
-  assert.equal(run({ ...ready, draft: true }).route, "fallback");
+  assert.deepEqual(run({ ...ready, draft: true }), { route: "busy", reason: "draft_present" });
   assert.equal(run({ state: "working" }).route, "busy");
   assert.equal(run(ready, result, ["--url"]).route, "fallback");
   assert.deepEqual(run(ready), { route: "verify", id: result.id, text: result.text });

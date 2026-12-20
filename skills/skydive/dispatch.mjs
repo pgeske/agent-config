@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 // WSL uses a user-local symlink to the Windows executable. Avoid the unrelated
 // cloud product that also installs a command named skydive on PATH.
-const cli = join(homedir(), '.local', 'bin', process.platform === 'win32' ? 'skydive.exe' : 'skydive');
+const cli = join(homedir(), '.local', 'bin', process.platform === 'win32' ? 'skydive-omp.exe' : 'skydive');
 
 function invoke(...args) {
   return new Promise(resolve => {
@@ -36,8 +36,8 @@ export async function dispatch(task, windowsHelper, signal) {
     status = await call('status');
   }
   if (['active', 'working', 'busy'].includes(status.state)) return { route: 'busy' };
-  if (call === windowsHelper && status.draft) return { route: 'busy', reason: 'draft_present' };
-  if (status.ready !== true || status.result_store !== true || status.draft) {
+  if (status.draft) return { route: 'busy', reason: 'draft_present' };
+  if (status.ready !== true || status.result_store !== true) {
     return { route: 'fallback', reason: status.state };
   }
   if (task === undefined) return { route: 'ready' };
@@ -45,11 +45,17 @@ export async function dispatch(task, windowsHelper, signal) {
 
   // Once run starts, an error or timeout doesn't mean Skydive stopped.
   const reply = await call('run', task);
+  // No key was posted. A focus change or user draft is a handoff, not
+  // permission to compete for the keyboard with a different driver.
+  if (reply.state === 'not_sent') {
+    if (reply.draft) return { route: 'busy', reason: 'draft_present', stoppedAt: reply.reason, id: reply.id };
+    return { route: 'busy', reason: reply.reason, id: reply.id };
+  }
   if (reply.state === 'result' && reply.source === 'skydive_task_title' &&
       reply.request_matched === true && reply.id && typeof reply.text === 'string') {
     return { route: 'verify', id: reply.id, text: reply.text };
   }
-  return { route: 'check_original', id: reply.id, reason: reply.state };
+  return { route: 'check_original', id: reply.id, reason: reply.draft ? 'draft_present' : reply.state };
 }
 
 if (import.meta.main) {

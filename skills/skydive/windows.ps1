@@ -22,9 +22,9 @@ try {
     $writer.AutoFlush = $true
     # Load exactly the bytes checked here. Don't launch a replaceable executable
     # or load a user-writable .exe.config on later requests.
-    $bytes = [IO.File]::ReadAllBytes("$HOME\.local\bin\skydive.exe")
+    $bytes = [IO.File]::ReadAllBytes("$HOME\.local\bin\skydive-omp.exe")
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
-    if ($hash -ne '3dc872ace7e9eaa71798fb88b631ae658bb73e66e996f807b3610a531729f5c1') {
+    if ($hash -ne 'e2fdbe8588b56b5fcfc5b478b8cf905f413a54ec0a0b666533e87dc95ad0995c') {
         $writer.WriteLine('{"state":"untrusted_cli"}')
         return
     }
