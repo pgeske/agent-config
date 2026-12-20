@@ -36,6 +36,7 @@ export async function dispatch(task, windowsHelper, signal) {
     status = await call('status');
   }
   if (['active', 'working', 'busy'].includes(status.state)) return { route: 'busy' };
+  if (call === windowsHelper && status.draft) return { route: 'busy', reason: 'draft_present' };
   if (status.ready !== true || status.result_store !== true || status.draft) {
     return { route: 'fallback', reason: status.state };
   }

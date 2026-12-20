@@ -27,12 +27,14 @@ function fakeHelper(mode = 'ready') {
   child.stdin.on('data', line => {
     if (line.toString() === 'status\n') {
       if (mode === 'busy') reply({ state: 'active', ready: false });
+      else if (mode === 'draft' && child.tasks.length) reply({ state: 'idle', draft: true, ready: false });
       else reply({ state: 'idle', ready: true, result_store: true });
       return;
     }
     const task = Buffer.from(line.toString().slice(4), 'base64').toString();
     child.tasks.push(task);
     if (mode === 'disconnect') child.stdout.end();
+    else if (mode === 'draft') reply({ state: 'unconfirmed', id: 'ZK123456' });
     else reply({ state: 'result', id: 'ZK123456', request_matched: true, source: 'skydive_task_title', text: task });
   });
   child.stdin.on('finish', () => child.stdout.end());
@@ -82,6 +84,15 @@ test('only fall back before sending; never replay on lost receipt', { skip: proc
   const lost = fakeHelper('disconnect');
   assert.equal((await createSession(() => lost).run('test')).route, 'check_original');
   assert.deepEqual(lost.tasks, ['test']);
+});
+
+test('a stranded draft keeps the original ticket and blocks the next task', { skip: process.platform === 'win32' }, async () => {
+  const helper = fakeHelper('draft');
+  const session = createSession(() => helper);
+  assert.deepEqual(await session.run('first'), { route: 'check_original', id: 'ZK123456', reason: 'draft_present' });
+  assert.deepEqual(await session.run('second'), { route: 'busy', reason: 'draft_present' });
+  assert.deepEqual(helper.tasks, ['first']);
+  session.close();
 });
 
 test.after(() => rmSync(home, { recursive: true, force: true }));

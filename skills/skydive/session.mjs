@@ -59,6 +59,16 @@ export function createSession(start = launch, lifetime = idleMs) {
       const request = command === 'status' ? 'status' : `run ${Buffer.from(task).toString('base64')}`;
       child.stdin.write(request + '\n');
       const reply = await receive(command === 'status' ? 15_000 : 120_000);
+      // A failed focus check can leave the prompt typed but not submitted.
+      // Inspect only; never send Enter or replay a task to recover a receipt.
+      if (command === 'run' && reply.state === 'unconfirmed' && child && !active.signal.aborted) {
+        child.stdin.write('status\n');
+        const status = await receive(15_000).catch(() => {
+          close();
+          return null;
+        });
+        if (status?.draft) reply.state = 'draft_present';
+      }
       if (reply.state === 'helper_unavailable') close();
       return reply;
     } catch {
