@@ -32,6 +32,17 @@ internal static class SubmissionTests {
         var none = IntPtr.Zero;
         var a = new IntPtr(1);
         var b = new IntPtr(2);
+        var sibling = new IntPtr(3);
+        const string site = "InputSiteWindowClass";
+        if (!Submission.OwnsKeyboard(a, a, b, a, "WinUIDesktopWin32WindowClass") ||
+            !Submission.OwnsKeyboard(a, b, b, a, site))
+            throw new Exception("Rejected the composer or its own focused input site");
+        if (Submission.OwnsKeyboard(a, b, b, sibling, site) ||
+            Submission.OwnsKeyboard(a, sibling, b, a, site) ||
+            Submission.OwnsKeyboard(a, b, b, a, "OtherWindow") ||
+            Submission.OwnsKeyboard(a, a, b, sibling, site) ||
+            Submission.OwnsKeyboard(a, a, none, a, site))
+            throw new Exception("Accepted a different keyboard target");
         Scenario("late focus", new[]{none, none, a}, null, null, 1, 1);
         Scenario("same session again", new[]{a}, null, null, 1, 1);
         Scenario("no keyboard", new[]{none}, null, "keyboard_unavailable", 0, 0);
@@ -42,6 +53,6 @@ internal static class SubmissionTests {
         Scenario("different editor", new[]{a}, "editor_changed", "editor_changed", 1, 0);
         Scenario("different target at Enter", new[]{a, a, b}, null, "enter_rejected", 1, 0);
         Scenario("user resumed before Enter", new[]{a}, "input_active", "input_active", 1, 0);
-        Console.WriteLine("12 submission tests passed. No keyboard input generated.");
+        Console.WriteLine("12 submission scenarios and 7 keyboard ownership checks passed. No keyboard input generated.");
     }
 }

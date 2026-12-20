@@ -99,10 +99,10 @@ index afdd22f..9b9ebdc 100644
 +           target => Native.Submit(pid,editor.Root,target));
      }
 diff --git a/Native.cs b/Native.cs
-index 80336a9..c28fdf7 100644
+index 80336a9..1dd9f98 100644
 --- a/Native.cs
 +++ b/Native.cs
-@@ -94,3 +94,10 @@ internal static class Native {
+@@ -94,3 +94,12 @@ internal static class Native {
 -    // Never send a global key. Recheck the foreground app and its focused child.
 -    internal static bool Submit(int pid, IntPtr root) {
 +    [StructLayout(LayoutKind.Sequential)]
@@ -112,18 +112,23 @@ index 80336a9..c28fdf7 100644
 +        var input=new LastInput {size=(uint)Marshal.SizeOf(typeof(LastInput))};
 +        return GetLastInputInfo(ref input) && unchecked((uint)Environment.TickCount-input.tick)>=750;
 +    }
++    const uint GA_ROOT=2;
++    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
 +    // UIA focus alone does not imply that the WinUI host can receive Enter.
 +    internal static IntPtr KeyboardTarget(int pid, IntPtr root) {
          int owner;
-@@ -99,7 +106,13 @@ internal static class Native {
+@@ -99,7 +108,16 @@ internal static class Native {
          var thread=GetWindowThreadProcessId(fg,out owner);
 -        if(owner!=pid || fg!=root || !IsOfficial(pid) || !GetGUIThreadInfo(thread,ref info) ||
 -            info.focus==IntPtr.Zero || Pid(info.focus)!=pid || info.menuOwner!=IntPtr.Zero) return false;
 -        foreach(int key in new int[]{16,17,18,91,92}) if (GetAsyncKeyState(key)<0) return false;
 -        if(!PostMessage(info.focus,0x100,(IntPtr)13,(IntPtr)0x001C0001)) return false;
 -        PostMessage(info.focus,0x101,(IntPtr)13,(IntPtr)0xC01C0001L);
-+        if(owner!=pid || fg!=root || !IsOfficial(pid) || !HasDesktop() || !InputIdle() || !GetGUIThreadInfo(thread,ref info) ||
-+            info.focus==IntPtr.Zero || Pid(info.focus)!=pid || info.menuOwner!=IntPtr.Zero) return IntPtr.Zero;
++        if(owner!=pid || Pid(root)!=pid || !IsOfficial(pid) || !HasDesktop() || !InputIdle() ||
++           !GetGUIThreadInfo(thread,ref info) || info.focus==IntPtr.Zero || info.menuOwner!=IntPtr.Zero ||
++           GetWindowThreadProcessId(info.focus,out owner)!=thread || owner!=pid) return IntPtr.Zero;
++        if(!Submission.OwnsKeyboard(root,fg,info.focus,GetAncestor(info.focus,GA_ROOT),Class(fg)))
++            return IntPtr.Zero;
 +        foreach(int key in new int[]{13,16,17,18,91,92}) if (GetAsyncKeyState(key)<0) return IntPtr.Zero;
 +        return info.focus;
 +    }

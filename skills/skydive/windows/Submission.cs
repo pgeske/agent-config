@@ -15,6 +15,15 @@ internal static class Submission {
         return false;
     }
 
+    // On a second task WinUI can report its focused input site, not the
+    // top-level composer, as foreground. Never accept a sibling or another root.
+    internal static bool OwnsKeyboard(IntPtr root, IntPtr foreground, IntPtr focus,
+                                      IntPtr focusRoot, string foregroundClass) {
+        if (root == IntPtr.Zero || focus == IntPtr.Zero || focusRoot != root) return false;
+        return foreground == root ||
+               (foreground == focus && foregroundClass == "InputSiteWindowClass");
+    }
+
     internal static string Send(string text, Func<string, string> checkEditor,
                                 Func<IntPtr> keyboardTarget, Action fill, Func<IntPtr, bool> submit) {
         // WinUI can report logical focus before its host has keyboard focus.

@@ -24,7 +24,7 @@ try {
     # or load a user-writable .exe.config on later requests.
     $bytes = [IO.File]::ReadAllBytes("$HOME\.local\bin\skydive-omp.exe")
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
-    if ($hash -ne 'e2fdbe8588b56b5fcfc5b478b8cf905f413a54ec0a0b666533e87dc95ad0995c') {
+    if ($hash -ne '1acac381fd24fa8e7f3f1106f1fde9c278f8cd8086e58d8e8349a0a473e3582b') {
         $writer.WriteLine('{"state":"untrusted_cli"}')
         return
     }
